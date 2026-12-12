@@ -385,15 +385,19 @@ section[data-testid="stMain"] div[role="radiogroup"] p {
 # HELPERS (sin cambios de lógica respecto a la versión anterior)
 # =============================================================================
 
+# "corrigiendo" faltaba: cuando el motor reescribía, la etapa no existía y la
+# interfaz volvía a marcar "Comprobando la reseña" como si empezara de cero.
 ETAPAS_RAPIDA = [
     ("leyendo", "Comprobando la reseña"),
     ("redactando", "Redactando la respuesta"),
+    ("corrigiendo", "Puliendo detalles"),
     ("listo", "Lista"),
 ]
 
 ETAPAS_BLINDADA = [
     ("leyendo", "Comprobando la reseña"),
     ("redactando", "Redactando la respuesta"),
+    ("corrigiendo", "Corrigiendo lo señalado"),
     ("auditando", "Auditando frase por frase"),
     ("listo", "Lista"),
 ]
