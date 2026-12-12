@@ -3881,177 +3881,368 @@ if not st.session_state.sesion_activa:
     # Repetirlo dentro de la app no vende más, solo retrasa el único gesto
     # que de verdad hace falta en este punto: elegir entre iniciar sesión o
     # ver los planes. Se reduce a eso.
+    # -----------------------------------------------------
+    # PANTALLA DE ACCESO (una sola pantalla: marca + formulario)
+    # -----------------------------------------------------
+    # Antes había dos pasos: una tarjeta con "Iniciar sesión / Ver planes" y,
+    # tras pulsar, el formulario en otra vista. Quien llega aquí casi siempre
+    # viene a entrar, así que el formulario va directamente en pantalla y el
+    # "no tengo cuenta" queda debajo. La vista "login" se conserva como alias
+    # (la usan el flujo de recuperación de contraseña y enlaces antiguos).
+    if st.session_state.vista_landing == "login":
+        st.session_state.vista_landing = "info"
+
+    def _formulario_acceso():
+        """Formulario de acceso. Misma lógica que tenía la antigua vista de
+        login (freno de intentos, varias cuentas con un email, recuperación
+        de contraseña); solo cambia dónde se pinta."""
+        st.markdown(
+            '<div class="rs-acc-marca-movil"><span class="rs-acc-glifo" aria-hidden="true">§</span>Reselia</div>'
+            '<h2 class="rs-acc-form-titulo">Entra en tu panel</h2>'
+            '<p class="rs-acc-form-sub">Cada persona de tu agencia tiene su propio acceso.</p>',
+            unsafe_allow_html=True,
+        )
+
+        # st.form permite enviar con Enter desde cualquier campo.
+        with st.form("form_login", border=False):
+            email_usuario = st.text_input(
+                "Email",
+                placeholder="tu@agencia.com",
+                key="_email_login",
+            )
+            password_usuario = st.text_input(
+                "Contraseña",
+                type="password",
+                placeholder="Tu contraseña",
+                key="_password_login",
+            )
+
+            # Solo lo necesita una minoría (varias cuentas compartiendo email).
+            with st.expander("¿Varias cuentas con el mismo email?"):
+                nombre_usuario_login = st.text_input(
+                    "Nombre de usuario",
+                    key="_nombre_usuario_login",
+                    help=(
+                        "Solo si tu agencia tiene varias cuentas registradas "
+                        "con la misma dirección de correo."
+                    ),
+                )
+
+            enviado_login = st.form_submit_button(
+                "Iniciar sesión", use_container_width=True, type="primary"
+            )
+
+        if enviado_login:
+            _permitido, _espera = comprobar_freno_login()
+            if not _permitido:
+                st.error(
+                    f"Demasiados intentos fallidos. Vuelve a probar en {_espera} segundos."
+                )
+            elif not email_usuario.strip() or not password_usuario:
+                st.warning("Introduce email y contraseña.")
+            else:
+                email_normalizado = email_usuario.lower().strip()
+                with st.spinner("Verificando credenciales..."):
+                    try:
+                        perfil, error_login = cargar_perfil_login(
+                            email_normalizado,
+                            password_usuario,
+                            nombre_usuario=(nombre_usuario_login or "").strip() or None,
+                        )
+
+                        if perfil is None:
+                            registrar_fallo_login()
+                            st.error(error_login or "Email o contraseña incorrectos.")
+                        else:
+                            limpiar_fallos_login()
+                            marcar_actividad()
+                            st.session_state.sesion_activa = True
+                            st.session_state.usuario_actual = perfil["usuario"]
+                            st.session_state.agencia_actual = perfil["agencia"]
+                            st.session_state.locales_agencia = perfil["locales"]
+                            _crear_token_sesion(perfil["usuario"]["id"])
+                            st.success(f"Bienvenido, {perfil['usuario']['nombre_usuario']}.")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(redactar_secretos(f"Error de conexión con la base de datos: {e}"))
+
+        # ---- Recuperación de contraseña ----
+        # Fuera del st.form: un formulario dentro de otro no es válido.
+        if st.session_state.pop("_reset_completado", False):
+            st.success("Contraseña actualizada. Ya puedes entrar con la nueva.")
+
+        with st.expander("He olvidado mi contraseña"):
+            email_reset = st.text_input(
+                "Tu email",
+                key="_email_reset",
+                placeholder="tu@agencia.com",
+            )
+            if st.button("Enviarme un enlace", key="_btn_reset", use_container_width=True):
+                if not email_reset.strip():
+                    st.warning("Escribe tu email.")
+                else:
+                    enviado, motivo_tecnico = solicitar_reset_password(email_reset)
+                    if motivo_tecnico == "formato":
+                        st.warning("Ese email no tiene un formato válido.")
+                    elif enviado:
+                        # Mensaje idéntico exista o no la cuenta (ver solicitar_reset_password).
+                        st.success(
+                            "Si ese email tiene una cuenta, te hemos enviado "
+                            "un enlace para elegir una contraseña nueva. "
+                            "Caduca en 30 minutos."
+                        )
+                    else:
+                        st.info(
+                            "Hemos registrado tu solicitud. Escríbenos a "
+                            "hola@reselia.es y te mandamos el enlace de "
+                            "recuperación hoy mismo."
+                        )
+
+        # ---- Sin cuenta todavía ----
+        st.markdown(
+            '<div class="rs-acc-sin-cuenta">'
+            '<p><b>¿Aún no tienes cuenta?</b> Puedes empezar con el plan gratuito.</p>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        if st.button("Ver planes", key="_btn_ver_planes_acceso", use_container_width=True):
+            st.session_state.vista_landing = "planes"
+            st.rerun()
+
+        # ---- Soporte ----
+        # Funcional, no marketing: cubre el "pago huérfano" (pagó en Stripe pero
+        # no llegó a crear la cuenta). El mailto va con asunto y cuerpo rellenos.
+        _email_soporte = "hola@reselia.es"
+        _asunto = urllib.parse.quote("Necesito ayuda con mi cuenta / pago")
+        _cuerpo = urllib.parse.quote(
+            "Hola,\n\nHe tenido un problema y necesito ayuda. Os cuento:\n\n"
+            "(Describe aquí tu caso. Si acabas de pagar y no has podido "
+            "crear la cuenta, indícanos el email con el que hiciste el "
+            "pago.)\n\nGracias."
+        )
+        _mailto = f"mailto:{_email_soporte}?subject={_asunto}&body={_cuerpo}"
+        st.markdown(
+            '<p class="rs-acc-soporte">¿Problemas para entrar o has pagado y no ves tu cuenta? '
+            f'Escríbenos a <a href="{_mailto}">{_email_soporte}</a></p>',
+            unsafe_allow_html=True,
+        )
+
     if st.session_state.vista_landing == "info":
-        # CSS con ámbito propio: los botones de ESTA pantalla se agrandan
-        # respecto al tamaño estándar de la app (0.55rem/0.9rem de siempre,
-        # pensado para botones secundarios dentro de formularios). Aquí son
-        # las DOS únicas acciones de toda la pantalla, así que tienen que
-        # pesar como tal.
-        #
-        # El selector ".st-key-rs_entry_card" es la clase que Streamlit
-        # asigna automáticamente al contenedor cuando se le pasa key=... —
-        # es la forma soportada de darle una tarjeta CSS propia a un bloque
-        # sin que la regla se escape al resto de la app.
         st.markdown(
             """
             <style>
-            .st-key-rs_entry_card {
-                background: var(--er-surface);
-                border: 1px solid var(--er-line-2);
-                border-radius: 24px;
-                padding: 48px 52px 38px;
-                box-shadow: var(--er-shadow-lg);
-                -webkit-backdrop-filter: blur(18px) saturate(1.5);
-                backdrop-filter: blur(18px) saturate(1.5);
-                position: relative;
-                margin-top: 5vh;
+            /* ---------- Pantalla de acceso: dos mitades ----------
+               Izquierda: panel de tinta con la marca y un "folio" que enseña
+               el producto en un vistazo (reseña, respuesta tachada con nota al
+               margen, respuesta buena con sello). Es el único elemento con
+               protagonismo; el formulario de la derecha es deliberadamente sobrio. */
+            /* Esta pantalla necesita más ancho que el resto de la landing
+               (que se limita a 940px). Selector más específico que esa regla. */
+            section[data-testid="stMain"] .block-container:has(.st-key-rs_acceso) {
+                max-width: 1180px !important; padding-top: 1.6rem !important;
             }
-            /* El mismo hilo de luz que llevan los expanders de cristal en
-               el resto de la app — es lo que de verdad vende el "cristal",
-               más que el blur en sí. */
-            .st-key-rs_entry_card::before {
-                content: "";
-                position: absolute; top: 0; left: 18px; right: 18px; height: 1px;
-                background: var(--er-glass-edge);
-            }
-            .st-key-rs_entry_card .stButton > button {
-                padding: 1.05rem 1.2rem !important;
-                font-size: 1.02rem !important;
-                font-weight: 600 !important;
-                border-radius: 12px !important;
-                letter-spacing: -0.01em !important;
-            }
-            .st-key-rs_entry_card .stButton > button[kind="secondary"] {
-                background: var(--er-sunken) !important;
+            /* Separación panel-formulario con padding, no con gap: Streamlit
+               calcula el ancho de cada columna con su propio gap, y ensancharlo
+               hace que no quepan y se apilen. */
+            @media (min-width: 901px) {
+                .st-key-rs_acceso_form { padding-left: clamp(8px, 3vw, 44px); }
             }
 
-            /* --- Ejemplo artístico: relleno del hueco, no un bloque de venta ---
-               A propósito NO reutiliza el texto de la landing externa (ni la
-               reseña del gluten, ni la del cobro de más): mismo lenguaje
-               visual, ejemplo distinto, para que no se sienta una copia
-               reformateada. Todo son frases sueltas, sin párrafos ni notas
-               explicativas debajo — es una pieza decorativa que se entiende
-               de un vistazo, no un bloque más para leer. */
-            .rs-ejemplo {
-                margin-top: 36px;
-                padding-top: 30px;
-                border-top: 1px solid var(--er-line);
+            .rs-acc-panel {
+                background: #1a2238;
+                color: #e9ecf4;
+                border-radius: 22px;
+                padding: clamp(28px, 4vw, 52px);
+                position: relative;
+                overflow: hidden;
+                min-height: min(740px, calc(100vh - 150px));
+                display: flex; flex-direction: column;
             }
-            .rs-ejemplo-kicker {
-                font-family: 'IBM Plex Mono', ui-monospace, monospace;
-                font-size: .64rem; letter-spacing: .28em; text-transform: uppercase;
-                color: var(--er-faint); text-align: center; margin-bottom: 18px;
+            /* El CSS global de la app pinta todo span y p en color de texto
+               oscuro con interlineado 1.65: dentro del panel se anula. */
+            .st-key-rs_acceso .rs-acc-panel span,
+            .st-key-rs_acceso .rs-acc-panel p { color: inherit; line-height: inherit; }
+            .st-key-rs_acceso .rs-acc-panel .rs-acc-marca { color: #fff; }
+            .rs-acc-marca {
+                display: flex; align-items: center; gap: 11px;
+                font-family: 'Fraunces', Georgia, serif;
+                font-size: 1.35rem; font-weight: 500; letter-spacing: -.01em;
+                color: #fff;
             }
-            .rs-ejemplo-resena {
+            .rs-acc-glifo {
+                width: 34px; height: 34px; border-radius: 50%;
+                display: inline-flex; align-items: center; justify-content: center;
+                border: 1.5px solid #f0a942; color: #f0a942;
+                font-family: 'Fraunces', Georgia, serif; font-size: 1.05rem; font-weight: 600;
+            }
+            .rs-acc-titular {
+                font-family: 'Fraunces', Georgia, serif !important;
+                font-weight: 500 !important;
+                font-size: clamp(1.9rem, 3.1vw, 2.75rem) !important;
+                line-height: 1.08 !important; letter-spacing: -.028em !important;
+                color: #fff !important;
+                margin: clamp(28px, 6vh, 64px) 0 14px !important;
+                padding: 0 !important;
+                max-width: 15ch;
+            }
+            .st-key-rs_acceso .rs-acc-panel .rs-acc-bajada {
+                font-size: 1.02rem; line-height: 1.6; color: #b9c0d0;
+                max-width: 40ch; margin: 0 0 34px;
+            }
+
+            /* ---------- El folio ---------- */
+            .rs-acc-folio {
+                margin-top: auto !important;
+                position: relative;
+                background: #fdfdfe;
+                color: #1a2238;
+                border-radius: 6px;
+                padding: 26px 28px 30px;
+                margin-right: 6px; margin-left: 0; margin-bottom: 0;
+                box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 24px 48px rgba(5,9,22,.45);
+                transform: rotate(-.6deg);
+            }
+            .rs-acc-estrellas { color: #d98a1f; letter-spacing: .14em; font-size: .95rem; margin-bottom: 8px; }
+            .st-key-rs_acceso .rs-acc-estrellas span { color: #c9cdd6; }
+            .st-key-rs_acceso .rs-acc-folio .rs-acc-cita {
                 font-family: 'Fraunces', Georgia, serif; font-style: italic;
-                font-size: 1.05rem; line-height: 1.5; color: var(--er-body);
-                text-align: center; max-width: 480px; margin: 0 auto 24px;
+                font-size: 1.08rem; line-height: 1.5; color: #1a2238 !important;
+                margin: 0 0 20px; padding: 0;
             }
-            .rs-ejemplo-fila {
-                display: flex; align-items: flex-start; gap: 12px;
-                padding: 13px 16px; border-radius: 12px; margin-bottom: 10px;
-                font-size: .88rem; line-height: 1.5;
+            .rs-acc-tachada {
+                display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: start;
+                padding: 14px 0; border-top: 1px solid #e6e8ee;
             }
-            .rs-ejemplo-fila:last-child { margin-bottom: 0; }
-            .rs-ejemplo-mal {
-                background: rgba(214,69,52,.06);
-                color: var(--er-muted);
+            .st-key-rs_acceso .rs-acc-folio .rs-acc-tachada p {
+                margin: 0; font-size: .92rem; line-height: 1.55; color: #6b7383;
+                text-decoration: line-through; text-decoration-color: #d64534;
+                text-decoration-thickness: 1.5px;
             }
-            .rs-ejemplo-bien {
-                background: var(--er-accent-bg);
-                color: var(--er-ink);
+            .st-key-rs_acceso .rs-acc-folio .rs-acc-nota {
+                font-family: 'Fraunces', Georgia, serif; font-style: italic;
+                font-size: .82rem; line-height: 1.3; color: #d64534;
+                max-width: 11ch; text-align: right;
+                border-right: 2px solid #d64534; padding-right: 9px;
             }
-            .rs-ejemplo-marca {
-                flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
-                display: flex; align-items: center; justify-content: center;
-                font-size: .68rem; font-weight: 700; margin-top: 1px;
+            .rs-acc-buena {
+                padding: 14px 96px 0 0; border-top: 1px solid #e6e8ee;
             }
-            .rs-ejemplo-mal .rs-ejemplo-marca { background: rgba(214,69,52,.14); color: var(--er-danger); }
-            .rs-ejemplo-bien .rs-ejemplo-marca { background: var(--er-accent); color: #fff; }
-            .rs-ejemplo-mal p { text-decoration: line-through; text-decoration-color: rgba(214,69,52,.4); }
-            .rs-ejemplo-fila p { margin: 0; }
-            @media (max-width: 640px) {
-                .rs-ejemplo-resena { font-size: .95rem; }
+            .st-key-rs_acceso .rs-acc-folio .rs-acc-buena p { margin: 0; font-size: .95rem; line-height: 1.6; color: #1a2238; }
+            .rs-acc-sello {
+                position: absolute; right: 18px; bottom: 16px;
+                width: 92px; height: 92px; transform: rotate(-12deg);
+                opacity: .92;
+            }
+
+            /* ---------- Formulario ---------- */
+            .rs-acc-form-titulo {
+                font-family: 'Fraunces', Georgia, serif !important;
+                font-size: 1.9rem !important; font-weight: 500 !important;
+                letter-spacing: -.025em !important; line-height: 1.15 !important;
+                color: var(--er-ink) !important; margin: 0 0 6px !important; padding: 0 !important;
+            }
+            .st-key-rs_acceso_form [data-testid="stForm"] {
+                background: transparent !important; border: 0 !important; padding: 0 !important;
+                box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+            }
+            .st-key-rs_acceso .rs-acc-form-sub { color: var(--er-muted); font-size: .93rem; margin: 0 0 22px; }
+            .st-key-rs_acceso_form .stFormSubmitButton > button {
+                padding: .85rem 1rem !important; font-size: 1rem !important; font-weight: 600 !important;
+            }
+            .rs-acc-sin-cuenta {
+                margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--er-line);
+            }
+            .st-key-rs_acceso .rs-acc-sin-cuenta p { margin: 0 0 12px; font-size: .92rem; color: var(--er-muted); }
+            .rs-acc-sin-cuenta b { color: var(--er-ink); font-weight: 600; }
+            .st-key-rs_acceso .rs-acc-soporte {
+                margin: 22px 0 0; font-size: .8rem; line-height: 1.55; color: var(--er-faint);
+            }
+            .rs-acc-soporte a { color: var(--er-muted); }
+
+            .rs-acc-marca-movil { display: none; }
+            /* Pantallas bajas (portátiles de 720-800 px): todo a la vista sin scroll. */
+            @media (min-width: 901px) and (max-height: 960px) {
+                section[data-testid="stMain"] .block-container:has(.st-key-rs_acceso) { padding-top: .6rem !important; }
+                .rs-acc-panel { padding: 30px 40px 34px; min-height: 0; }
+                .st-key-rs_acceso .rs-acc-panel .rs-acc-titular { font-size: 2.05rem !important; margin: 26px 0 10px !important; }
+                .st-key-rs_acceso .rs-acc-panel .rs-acc-bajada { margin-bottom: 22px; font-size: .95rem; }
+                .rs-acc-folio { padding: 18px 22px 20px; }
+                .st-key-rs_acceso .rs-acc-folio .rs-acc-cita { font-size: .98rem; margin-bottom: 12px; }
+                .rs-acc-tachada, .rs-acc-buena { padding-top: 10px; }
+                .rs-acc-tachada { padding-bottom: 10px; }
+                .rs-acc-sello { width: 78px; height: 78px; bottom: 12px; }
+                .rs-acc-sin-cuenta { margin-top: 18px; padding-top: 16px; }
+                .st-key-rs_acceso .rs-acc-form-sub { margin-bottom: 14px; }
+            }
+            /* ---------- Móvil: primero el formulario, después el folio ---------- */
+            @media (max-width: 900px) {
+                .st-key-rs_acceso > div[data-testid="stHorizontalBlock"] { flex-direction: column; }
+                .st-key-rs_acceso div[data-testid="stColumn"] { width: 100% !important; flex: 1 1 100% !important; }
+                .st-key-rs_acceso div[data-testid="stColumn"]:first-child { order: 2; }
+                .rs-acc-titular { max-width: 18ch; }
+                .rs-acc-panel { min-height: 0; }
+                .st-key-rs_acceso .rs-acc-marca-movil {
+                    display: flex; align-items: center; gap: 10px; margin: 0 0 26px;
+                    font-family: 'Fraunces', Georgia, serif; font-size: 1.2rem; font-weight: 500;
+                    color: var(--er-ink);
+                }
+                .rs-acc-marca-movil .rs-acc-glifo { border-color: #d98a1f; color: #d98a1f; width: 30px; height: 30px; }
+                .rs-acc-panel .rs-acc-marca { display: none; }
+                .st-key-rs_acceso .rs-acc-panel .rs-acc-titular { margin-top: 0 !important; font-size: 1.75rem !important; }
+                .rs-acc-folio { transform: none; margin: 8px 0 0 0 !important; padding: 22px 20px 26px; }
+                .rs-acc-buena { padding-right: 0; padding-bottom: 70px; }
+                .rs-acc-sello { width: 78px; height: 78px; right: 14px; bottom: 12px; }
+            }
+            @media (prefers-reduced-motion: no-preference) {
+                .rs-acc-sello { animation: rs-estampar .5s cubic-bezier(.2,.9,.3,1.3) .35s both; }
+                @keyframes rs-estampar {
+                    from { opacity: 0; transform: rotate(-12deg) scale(1.6); }
+                    to   { opacity: .92; transform: rotate(-12deg) scale(1); }
+                }
             }
             </style>
             """,
             unsafe_allow_html=True,
         )
 
-        # Columna central bastante más ancha que la del login (esta pantalla
-        # ya no es un formulario estrecho, es la puerta de entrada y tiene
-        # espacio de sobra que llenar con algo que valga la pena mirar).
-        _izq_info, _centro_info, _der_info = st.columns([1, 2.5, 1])
+        with st.container(key="rs_acceso"):
+            _col_marca, _col_form = st.columns([1.12, 1], vertical_alignment="center")
 
-        with _centro_info:
-            with st.container(key="rs_entry_card"):
-                st.markdown(
-                    '<div class="rs-login-cab" style="margin-bottom:26px;">'
-                    '<div class="rs-login-marca">RESELIA</div>'
-                    "</div>",
-                    unsafe_allow_html=True,
-                )
-
-                # Lado a lado: con la columna más ancha ya hay sitio de sobra
-                # (antes, a 330px, "Iniciar sesión" partía en dos líneas).
-                _col_ini, _col_planes = st.columns(2, gap="medium")
-                with _col_ini:
-                    if st.button("Iniciar sesión", use_container_width=True):
-                        st.session_state.vista_landing = "login"
-                        st.rerun()
-                with _col_planes:
-                    if st.button("Ver planes", use_container_width=True, type="primary"):
-                        st.session_state.vista_landing = "planes"
-                        st.rerun()
-
-                # --- El ejemplo artístico ---
+            with _col_marca:
                 st.markdown(
                     """
-                    <div class="rs-ejemplo">
-                        <div class="rs-ejemplo-kicker">Una reseña real</div>
-                        <div class="rs-ejemplo-resena">
-                            «Reservamos para las nueve y a las nueve y media
-                            seguíamos en la puerta. Nadie nos avisó de nada.»
+                    <div class="rs-acc-panel">
+                      <div class="rs-acc-marca"><span class="rs-acc-glifo" aria-hidden="true">§</span>Reselia</div>
+                      <h1 class="rs-acc-titular">Responde a tus reseñas sin firmar una confesión.</h1>
+                      <p class="rs-acc-bajada">Cada respuesta pasa por una auditoría legal independiente antes de que la publiques.</p>
+                      <figure class="rs-acc-folio" aria-label="Ejemplo de respuesta revisada por Reselia">
+                        <div class="rs-acc-estrellas" aria-label="2 de 5 estrellas">★★<span>★★★</span></div>
+                        <p class="rs-acc-cita">«Reservamos para las nueve y a las nueve y media seguíamos en la puerta. Nadie nos avisó de nada.»</p>
+                        <div class="rs-acc-tachada">
+                          <p>Lamentamos el fallo en la gestión de reservas de esa noche.</p>
+                          <span class="rs-acc-nota">Admite un fallo interno</span>
                         </div>
-                        <div class="rs-ejemplo-fila rs-ejemplo-mal">
-                            <div class="rs-ejemplo-marca">✕</div>
-                            <p>«Lamentamos el fallo en la gestión de reservas de esa noche.»</p>
+                        <div class="rs-acc-buena">
+                          <p>Una espera así no es lo que quiero para nadie que venga con ganas. Lo reviso personalmente con el equipo de sala.</p>
                         </div>
-                        <div class="rs-ejemplo-fila rs-ejemplo-bien">
-                            <div class="rs-ejemplo-marca">§</div>
-                            <p>«Una espera así no es lo que quiero para nadie que
-                            venga con ganas. Lo reviso personalmente con el equipo de sala.»</p>
-                        </div>
+                        <svg class="rs-acc-sello" viewBox="0 0 100 100" aria-label="Sello: respuesta auditada" role="img">
+                          <defs><path id="rs-sello-arco" d="M50,50 m-36,0 a36,36 0 1,1 72,0 a36,36 0 1,1 -72,0"/></defs>
+                          <circle cx="50" cy="50" r="47" fill="none" stroke="#d98a1f" stroke-width="2.5"/>
+                          <circle cx="50" cy="50" r="27" fill="none" stroke="#d98a1f" stroke-width="1.2"/>
+                          <text font-family="Inter, Arial, sans-serif" font-size="10" font-weight="700" fill="#d98a1f">
+                            <textPath href="#rs-sello-arco" textLength="222" lengthAdjust="spacing">RESPUESTA AUDITADA · RESELIA ·</textPath>
+                          </text>
+                          <text x="50" y="60" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-size="30" font-weight="600" fill="#d98a1f">§</text>
+                        </svg>
+                      </figure>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
 
-                # -----------------------------------------------------
-                # BLOQUE DE CONTACTO / SOPORTE
-                # -----------------------------------------------------
-                # Esto no es marketing, es funcional: cubre el caso del "pago
-                # huérfano" (alguien que pagó en Stripe pero no llegó a crear
-                # su cuenta y no tiene forma de entrar). Por eso se conserva
-                # aunque todo el texto de venta de alrededor haya
-                # desaparecido. El mailto lleva asunto y cuerpo ya rellenados
-                # para que el cliente solo tenga que darle a enviar.
-                _email_soporte = "hola@reselia.es"
-                _asunto = urllib.parse.quote("Necesito ayuda con mi cuenta / pago")
-                _cuerpo = urllib.parse.quote(
-                    "Hola,\n\nHe tenido un problema y necesito ayuda. Os cuento:\n\n"
-                    "(Describe aquí tu caso. Si acabas de pagar y no has podido "
-                    "crear la cuenta, indícanos el email con el que hiciste el "
-                    "pago.)\n\nGracias."
-                )
-                _mailto = f"mailto:{_email_soporte}?subject={_asunto}&body={_cuerpo}"
-                st.markdown(
-                    '<div class="rs-login-pie" style="margin-top:24px;">'
-                    "¿Has pagado y no puedes acceder? Escribe a "
-                    f'<a href="{_mailto}">{_email_soporte}</a>'
-                    "</div>",
-                    unsafe_allow_html=True,
-                )
+            with _col_form:
+                with st.container(key="rs_acceso_form"):
+                    _formulario_acceso()
         st.stop()
 
     # Botón para volver a la info desde las otras dos vistas
@@ -4060,10 +4251,9 @@ if not st.session_state.sesion_activa:
         st.rerun()
 
     mostrar_planes = st.session_state.vista_landing == "planes"
-    mostrar_login = st.session_state.vista_landing == "login"
 
     if mostrar_planes:
-        st.caption("¿Ya tienes cuenta? Usa el botón '← Volver' de arriba y elige 'Iniciar sesión'.")
+        st.caption("¿Ya tienes cuenta? Pulsa «← Volver» para entrar.")
     # La caption equivalente para login se ha quitado: repetía, con otras
     # palabras, lo mismo que ya dice el botón "← Volver" de arriba y lo que
     # va a decir el enlace "¿No tienes cuenta?" al pie de la propia tarjeta
@@ -4298,157 +4488,6 @@ if not st.session_state.sesion_activa:
                 sin esperas ni llamadas comerciales.
             </div>
         """, unsafe_allow_html=True)
-
-    # -----------------------------------------------------
-    # VISTA: LOGIN
-    # -----------------------------------------------------
-    if mostrar_login:
-        # El login se centra en una columna estrecha. Con layout="wide" un
-        # formulario a ancho completo queda desangelado: los campos se estiran
-        # a 1400px y la pantalla parece vacía. Tres columnas con el peso en la
-        # del medio devuelven la proporción de una pantalla de acceso.
-        _izq, _centro, _der = st.columns([1, 1.15, 1])
-
-        with _centro:
-            st.markdown(
-                """
-                <div class="rs-login-cab">
-                  <div class="rs-login-marca">RESELIA</div>
-                  <h1 class="rs-login-titulo">Bienvenido de nuevo</h1>
-                  <p class="rs-login-sub">
-                    Cada usuario de tu agencia tiene su propio acceso.
-                  </p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            # st.form permite enviar con Enter desde cualquier campo, que es lo
-            # que espera cualquiera que haya usado un login en su vida. Antes
-            # eran inputs sueltos y había que ir a buscar el botón con el ratón.
-            with st.form("form_login", border=False):
-                email_usuario = st.text_input(
-                    "Email",
-                    placeholder="tu@agencia.com",
-                    key="_email_login",
-                )
-                password_usuario = st.text_input(
-                    "Contraseña",
-                    type="password",
-                    placeholder="Tu contraseña",
-                    key="_password_login",
-                )
-
-                # Este campo solo lo necesita una minoría (agencias con varias
-                # cuentas compartiendo email). Dentro de un expander deja de
-                # ocupar sitio y de generar la duda de si hay que rellenarlo.
-                with st.expander("¿Varias cuentas con el mismo email?"):
-                    nombre_usuario_login = st.text_input(
-                        "Nombre de usuario",
-                        key="_nombre_usuario_login",
-                        help=(
-                            "Solo si tu agencia tiene varias cuentas registradas "
-                            "con la misma dirección de correo."
-                        ),
-                    )
-
-                enviado_login = st.form_submit_button(
-                    "Iniciar sesión", use_container_width=True, type="primary"
-                )
-
-            if enviado_login:
-                _permitido, _espera = comprobar_freno_login()
-                if not _permitido:
-                    st.error(
-                        f"Demasiados intentos fallidos. Vuelve a probar en {_espera} segundos."
-                    )
-                elif not email_usuario.strip() or not password_usuario:
-                    st.warning("Introduce email y contraseña.")
-                else:
-                    email_normalizado = email_usuario.lower().strip()
-                    with st.spinner("Verificando credenciales..."):
-                        try:
-                            perfil, error_login = cargar_perfil_login(
-                                email_normalizado,
-                                password_usuario,
-                                nombre_usuario=(nombre_usuario_login or "").strip() or None,
-                            )
-
-                            if perfil is None:
-                                registrar_fallo_login()
-                                st.error(error_login or "Email o contraseña incorrectos.")
-                            else:
-                                limpiar_fallos_login()
-                                marcar_actividad()
-                                st.session_state.sesion_activa = True
-                                st.session_state.usuario_actual = perfil["usuario"]
-                                st.session_state.agencia_actual = perfil["agencia"]
-                                st.session_state.locales_agencia = perfil["locales"]
-                                _crear_token_sesion(perfil["usuario"]["id"])
-                                st.success(f"Bienvenido, {perfil['usuario']['nombre_usuario']}.")
-                                st.rerun()
-                        except Exception as e:
-                            st.error(redactar_secretos(f"Error de conexión con la base de datos: {e}"))
-
-            # ---- Recuperación de contraseña ----
-            # Fuera del st.form de arriba: un formulario dentro de otro no es
-            # válido, y además así el expander se puede abrir sin disparar el
-            # envío del login.
-            if st.session_state.pop("_reset_completado", False):
-                st.success(
-                    "Contraseña actualizada. Ya puedes entrar con la nueva."
-                )
-
-            with st.expander("He olvidado mi contraseña"):
-                email_reset = st.text_input(
-                    "Tu email",
-                    key="_email_reset",
-                    placeholder="tu@agencia.com",
-                )
-                if st.button("Enviarme un enlace", key="_btn_reset", use_container_width=True):
-                    if not email_reset.strip():
-                        st.warning("Escribe tu email.")
-                    else:
-                        enviado, motivo_tecnico = solicitar_reset_password(email_reset)
-                        if motivo_tecnico == "formato":
-                            st.warning("Ese email no tiene un formato válido.")
-                        elif enviado:
-                            # Mensaje deliberadamente idéntico exista o no la
-                            # cuenta: ver la nota en solicitar_reset_password().
-                            st.success(
-                                "Si ese email tiene una cuenta, te hemos enviado "
-                                "un enlace para elegir una contraseña nueva. "
-                                "Caduca en 30 minutos."
-                            )
-                        else:
-                            # Sin SMTP configurado (o fallo de envío). No se
-                            # promete un correo que no va a llegar.
-                            st.info(
-                                "Hemos registrado tu solicitud. Escríbenos a "
-                                "hola@reselia.es y te mandamos el enlace de "
-                                "recuperación hoy mismo."
-                            )
-
-            st.markdown(
-                '<div class="rs-login-pie">'
-                '¿Problemas para entrar? Escribe a '
-                '<a href="mailto:hola@reselia.es">hola@reselia.es</a>'
-                "</div>",
-                unsafe_allow_html=True,
-            )
-
-            # Único sitio donde login ofrece "no tengo cuenta". Antes esta
-            # misma idea aparecía TRES veces en pantalla (la caption de
-            # arriba, el botón "← Volver" y este mensaje). Un botón discreto
-            # al pie de la tarjeta, sin use_container_width ni type="primary",
-            # basta: está donde se busca sin competir con "Iniciar sesión".
-            st.markdown('<div style="height:6px"></div>', unsafe_allow_html=True)
-            _col_np_izq, _col_np_centro, _col_np_der = st.columns([1, 1.4, 1])
-            with _col_np_centro:
-                if st.button("¿No tienes cuenta? Ver planes",
-                             key="_btn_ver_planes_desde_login"):
-                    st.session_state.vista_landing = "planes"
-                    st.rerun()
 
     st.stop()
 
