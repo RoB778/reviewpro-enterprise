@@ -352,43 +352,9 @@ def grafico_barras_locales(categorias, positivas, negativas, ancho=460, alto=125
     return d
 
 
-def grafico_barras_equipo(pares_nombre_valor, ancho=460, alto=None):
-    """
-    Reparto de trabajo por usuario, en barras horizontales.
-
-    Horizontal y no vertical a propósito: los nombres de persona son largos y
-    en vertical se solapan o hay que girarlos, que es justo lo que hace que un
-    informe parezca casero.
-    """
-    from reportlab.graphics.shapes import Drawing, Rect, String
-
-    filas = pares_nombre_valor[:8]
-    alto_fila = 16
-    alto = alto or max(30, len(filas) * alto_fila + 8)
-
-    d = Drawing(ancho, alto)
-    if not filas:
-        d.add(String(0, alto / 2, "Sin datos de usuario para este periodo.",
-                     fontName="Helvetica", fontSize=8, fillColor=_c(MUTED)))
-        return d
-
-    x_barra = 120
-    disponible = ancho - x_barra - 30
-    maximo = max(v for _, v in filas) or 1
-
-    for i, (nombre, valor) in enumerate(filas):
-        y = alto - (i + 1) * alto_fila + 4
-        etiqueta = nombre if len(nombre) <= 24 else nombre[:23] + "…"
-        d.add(String(0, y + 1, etiqueta, fontName="Helvetica", fontSize=7.5,
-                     fillColor=_c(BODY)))
-        d.add(Rect(x_barra, y, disponible, 8,
-                   fillColor=_c(FONDO_SUAVE), strokeColor=None))
-        largo = disponible * valor / maximo
-        if largo > 0:
-            d.add(Rect(x_barra, y, largo, 8, fillColor=_c(INK), strokeColor=None))
-        d.add(String(x_barra + disponible + 6, y + 1, str(valor),
-                     fontName="Helvetica-Bold", fontSize=7.5, fillColor=_c(BODY)))
-    return d
+# grafico_barras_equipo() y la sección "9. EQUIPO" que la usaba se retiraron
+# en diciembre 2026 junto con la función de equipo/multi-usuario: con un solo
+# usuario por cuenta, ese desglose siempre daba una sola barra.
 
 
 # =============================================================================
@@ -488,7 +454,7 @@ def _crear_lienzo_numerado(margen_lateral):
 # =============================================================================
 
 def generar_informe_pdf_mensual(agencia, historico, historico_anterior, locales_agencia,
-                                id_a_nombre_usuario, contenido_seo_periodo, periodo_texto,
+                                contenido_seo_periodo, periodo_texto,
                                 cliente_ia=None, resultado_score=None, dias_periodo=30,
                                 roi=None, roi_estrellas_actuales=None,
                                 roi_estrellas_objetivo=None,
@@ -877,24 +843,8 @@ def generar_informe_pdf_mensual(agencia, historico, historico_anterior, locales_
         story.append(Spacer(1, 10))
         story.append(grafico_barras_locales(cats, s_pos, s_neg, ancho=ANCHO))
 
-    # -------------------------------------------------------------------------
-    # 9. EQUIPO
-    # -------------------------------------------------------------------------
-    conteo_usuario = {}
-    for fila in historico:
-        nombre_u = id_a_nombre_usuario.get(fila.get("usuario_id"), "Usuario eliminado")
-        conteo_usuario[nombre_u] = conteo_usuario.get(nombre_u, 0) + 1
-
-    if conteo_usuario:
-        # KeepTogether evita que el titular se quede solo al final de una página
-        # con el gráfico saltando a la siguiente.
-        story.append(KeepTogether([
-            Paragraph("Reparto de trabajo por usuario", est_seccion),
-            Paragraph("Respuestas generadas por cada miembro del equipo en el "
-                      "periodo.", est_intro),
-            grafico_barras_equipo(sorted(conteo_usuario.items(), key=lambda x: -x[1]),
-                                  ancho=ANCHO),
-        ]))
+    # La sección "9. EQUIPO" (reparto de trabajo por usuario) se retiró en
+    # diciembre 2026 junto con la función de equipo/multi-usuario.
 
     # -------------------------------------------------------------------------
     # 10. CASO DESTACADO
@@ -1013,8 +963,6 @@ if __name__ == "__main__":
     locales = [{"id": "l1", "nombre": "Clínica Valverde"},
                {"id": "l2", "nombre": "Clínica Valverde Norte"},
                {"id": "l3", "nombre": "Centro Dental Mediterráneo"}]
-    usuarios = {"u1": "Roberto Valverde", "u2": "Ana Ruiz", "u3": "Luis Sánchez"}
-
     def generar(n, dias, desde):
         return [{
             "sentimiento": "positivo" if random.random() < 0.82 else "negativo",
@@ -1057,7 +1005,6 @@ if __name__ == "__main__":
         agencia={"nombre_agencia": "Clínica Valverde",
                  "color_marca": "#1a2238", "logo_url": ""},
         historico=hist, historico_anterior=hist_ant, locales_agencia=locales,
-        id_a_nombre_usuario=usuarios,
         contenido_seo_periodo=[{"tipo_contenido": "Post de Google Business"}] * 4 +
                               [{"tipo_contenido": "Publicación en redes"}] * 7 +
                               [{"tipo_contenido": "Artículo de blog"}] * 2,
