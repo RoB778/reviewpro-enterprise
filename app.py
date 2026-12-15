@@ -1014,7 +1014,7 @@ def etiqueta_reputation_score(score):
 
 def generar_interpretacion_score_ia(cliente_ia, resultado_score, nombre_contexto):
     """Frase interpretativa del score, generada por IA con fallback en plantilla.
-    nombre_contexto: 'tu agencia' o el nombre de un local concreto."""
+    nombre_contexto: 'todos tus locales' o el nombre de un local concreto."""
     score = resultado_score.get("score")
     if score is None:
         return "Todavía no hay suficientes respuestas gestionadas en este periodo para calcular una puntuación fiable."
@@ -1258,10 +1258,9 @@ LIMITE_MENSUAL_BLANDO_PLANES_ILIMITADOS = {
 }
 LIMITE_LOCALES_POR_PLAN = {"free": 1, "individual": 1,
                             "starter": 10, "growth": 30, "enterprise": None}  # None = sin límite
-# Nº máximo de usuarios (miembros del equipo) por plan. None = sin límite.
-# Free e Individual son de un solo usuario; los planes de agencia permiten equipo.
-LIMITE_USUARIOS_POR_PLAN = {"free": 1, "individual": 1,
-                            "starter": 5, "growth": 15, "enterprise": None}
+# La función de equipo (varios usuarios bajo una misma cuenta) se retiró en
+# diciembre 2026: Reselia es ahora de un solo usuario por cuenta, también en
+# Starter. Si algún día vuelve, LIMITE_USUARIOS_POR_PLAN se recrea aquí.
 UMBRAL_ACTIVIDAD_INUSUAL_POR_LOCAL = 150  # aviso informativo, no bloqueante
 # Antes era r"^[^@\s]+@[^@\s]+\.[^@\s]+$", que solo prohibía espacios y
 # arrobas: aceptaba <, > y comillas, así que "<img/src=x/onerror=1>@a.bc" se
@@ -1329,10 +1328,10 @@ STRIPE_PRICES = {
         "mensual": "price_1TqCVYKwc34DG74MpaWMOaKt",     # existente (ajusta el importe a 89€ en Stripe)
         "anual":   "price_TODO_STARTER_850EUR_ANO",       # ⚠️ crear en Stripe (850€/año = 89×12×0,8)
     },
-    "growth": {
-        "mensual": "price_1TqCZFKwc34DG74Mpw8r8lfi",     # existente (ajusta el importe a 299€ en Stripe)
-        "anual":   "price_TODO_GROWTH_2870EUR_ANO",       # ⚠️ crear en Stripe (2.870€/año = 299×12×0,8)
-    },
+    # Growth eliminado (diciembre 2026): el plan ya no se vende, así que no hay
+    # precio que cobrar. Archiva también el precio antiguo en el Dashboard de
+    # Stripe (Producto → Pricing → Archive) para que nadie reutilice un enlace viejo.
+    #
     # Enterprise eliminado: el plan ya no existe, así que no hay precio que cobrar.
     # Si algún día vuelve, se recrea aquí con sus price_ids nuevos de Stripe.
     # IMPORTANTE: archiva también los precios antiguos en el Dashboard de Stripe
@@ -1384,32 +1383,30 @@ PLANES_AUTOSERVICIO = {
         "gancho": "Para el bar, restaurante o camping que gestiona sus propias reseñas.",
     },
     "starter": {
-        "nombre": "Starter", "target": "Agencias pequeñas · hasta 10 locales",
+        "nombre": "Starter", "target": "Hasta 10 locales · para cadenas y negocios con varios restaurantes",
         "precio_mensual": 89, "price_ids": STRIPE_PRICES["starter"],
-        "features": ["Hasta 10 locales", "Respuestas ilimitadas", "Marca blanca completa",
+        "features": ["Hasta 10 locales", "Respuestas ilimitadas", "Marca propia completa",
                      "SEO invisible por local"],
-        "gancho": "Desde 8,90€ por local al mes.",
-    },
-    "growth": {
-        "nombre": "Growth", "target": "Agencias medianas · hasta 30 locales",
-        "precio_mensual": 299, "price_ids": STRIPE_PRICES["growth"],
-        "features": ["Hasta 30 locales", "Respuestas ilimitadas", "Marca blanca completa",
-                     "Multi-usuario + analítica + ROI"],
-        "gancho": "Menos de 10€ por local — el favorito de las agencias.",
+        "gancho": "Desde 8,90€ por local al mes — ideal si tienes varios restaurantes propios.",
         "destacado": True,
     },
+    # Growth ELIMINADO del catálogo (diciembre 2026): Reselia se centra en el
+    # dueño de uno o varios locales propios (restaurantes, cadenas pequeñas),
+    # no en agencias que revenden a terceros. Starter (hasta 10 locales) pasa
+    # a ser el plan "techo" para quien tiene varios restaurantes.
+    #
     # Enterprise ELIMINADO definitivamente del catálogo (agosto 2026).
     #
-    # Al quitarlo de aquí desaparece de los DOS sitios donde se pintaba: la
+    # Al quitar un plan de aquí desaparece de los DOS sitios donde se pintaba: la
     # landing (que ya lo excluía a mano) y el selector de planes de dentro de
     # la app, render_pagina_planes_upgrade(), que recorre este diccionario
     # entero y por tanto SÍ lo seguía enseñando hasta ahora.
     #
     # Las tablas de límites de más arriba (LIMITE_LOCALES_POR_PLAN,
-    # LIMITE_USUARIOS_POR_PLAN, LIMITES_VELOCIDAD_POR_PLAN...) conservan a
-    # propósito su clave "enterprise" como red de seguridad: se consultan con
-    # .get(plan) y, si quedara alguna fila en Supabase con plan='enterprise',
-    # seguiría resolviendo sus límites en vez de romper la sesión.
+    # LIMITES_VELOCIDAD_POR_PLAN...) conservan a propósito las claves "growth"
+    # y "enterprise" como red de seguridad: se consultan con .get(plan) y, si
+    # quedara alguna fila en Supabase con ese plan antiguo, seguirían
+    # resolviendo sus límites en vez de romper la sesión.
     # Cuando confirmes con un SELECT que no queda ninguna fila así, puedes
     # borrar también esas claves sin ningún riesgo.
 }
@@ -1440,9 +1437,9 @@ BETA_MENSAJE_PLANES = (
 # Compatibilidad hacia atrás: algunas partes del código antiguo referencian estos nombres.
 STRIPE_PRICE_ID_INDIVIDUAL = STRIPE_PRICES["individual"]["mensual"]
 STRIPE_PRICE_ID_STARTER = STRIPE_PRICES["starter"]["mensual"]
-STRIPE_PRICE_ID_GROWTH = STRIPE_PRICES["growth"]["mensual"]
-# STRIPE_PRICE_ID_ENTERPRISE se elimina con el plan. Nadie lo referenciaba
-# fuera de esta línea, así que quitarlo no rompe ninguna ruta de pago.
+# STRIPE_PRICE_ID_GROWTH y STRIPE_PRICE_ID_ENTERPRISE se eliminan con sus
+# planes. Nadie los referenciaba fuera de esta línea, así que quitarlos no
+# rompe ninguna ruta de pago.
 
 
 def crear_sesion_pago_stripe(agencia_id, plan_nombre, price_id):
@@ -1928,7 +1925,7 @@ def _detectar_posible_multicuenta_individual(huella_tarjeta):
 def registrar_agencia_de_pago(nombre_agencia, nombre_local, email, password_plano, nombre_usuario, plan, stripe_customer_id=None):
     """
     Igual que registrar_agencia_gratuita, pero para agencias que ya han pagado un plan
-    de pago (Starter/Growth) desde la landing. Se llama justo después de que
+    de pago (Individual/Starter) desde la landing. Se llama justo después de que
     el pago se ha verificado en Stripe y el usuario rellena email + contraseña en la
     pantalla intermedia. Devuelve (True, {"agencia":..., "usuario":..., "locales":...})
     o (False, "motivo").
@@ -2006,101 +2003,13 @@ def registrar_agencia_de_pago(nombre_agencia, nombre_local, email, password_plan
         return False, f"Error al crear la cuenta: {e}"
 
 
-# =========================================================
-# GESTIÓN DE EQUIPO — varios usuarios bajo la misma agencia
-# =========================================================
-def listar_usuarios_agencia(agencia_id):
-    """Devuelve la lista de usuarios (miembros del equipo) de una agencia,
-    ordenados por fecha de alta. Solo lectura."""
-    try:
-        resultado = (
-            supabase.table("usuarios")
-            .select("id, email, nombre_usuario, rol, activo, creado_en")
-            .eq("agencia_id", agencia_id)
-            .order("creado_en", desc=False)
-            .execute()
-        )
-        return resultado.data or []
-    except Exception:
-        # Si 'creado_en' no existiera en alguna instancia antigua, reintenta sin orden.
-        try:
-            resultado = (
-                supabase.table("usuarios")
-                .select("id, email, nombre_usuario, rol, activo")
-                .eq("agencia_id", agencia_id)
-                .execute()
-            )
-            return resultado.data or []
-        except Exception:
-            return []
-
-
-def contar_usuarios_activos_agencia(agencia_id):
-    """Cuenta cuántos usuarios activos tiene la agencia (para aplicar el límite del plan)."""
-    return len([u for u in listar_usuarios_agencia(agencia_id) if u.get("activo", True)])
-
-
-def puede_agencia_anadir_usuario(agencia):
-    """(bool, motivo) — indica si la agencia puede sumar otro miembro según su plan."""
-    plan = agencia.get("plan", "free")
-    limite = LIMITE_USUARIOS_POR_PLAN.get(plan)
-    if limite is None:
-        return True, None
-    actuales = contar_usuarios_activos_agencia(agencia["id"])
-    if actuales >= limite:
-        if plan in ("free", "individual"):
-            return False, ("Tu plan actual es de un solo usuario. Cambia a un plan de agencia "
-                           "(Starter o Growth) para dar acceso a tu equipo.")
-        return False, (f"Has alcanzado el máximo de {limite} usuarios de tu plan {plan.capitalize()}. "
-                       "Sube de plan para añadir más miembros.")
-    return True, None
-
-
-def crear_usuario_en_agencia(agencia_id, email, password_plano, nombre_usuario, rol="gestor"):
-    """Da de alta un nuevo miembro del equipo bajo una agencia existente.
-    Devuelve (True, usuario) o (False, motivo). El email debe ser único en todo el sistema."""
-    email_normalizado = email.lower().strip()
-    if not EMAIL_REGEX.match(email_normalizado):
-        return False, "El email no tiene un formato válido."
-    if len(password_plano) < 8:
-        return False, "La contraseña debe tener al menos 8 caracteres."
-    if rol not in ("admin", "gestor"):
-        rol = "gestor"
-
-    try:
-        existente = supabase.table("usuarios").select("id").eq("email", email_normalizado).execute()
-        if existente.data:
-            return False, "Ya existe una cuenta con ese email."
-
-        nuevo = supabase.table("usuarios").insert({
-            "agencia_id": agencia_id,
-            "email": email_normalizado,
-            "password_hash": bcrypt.hashpw(password_plano.encode("utf-8"), bcrypt.gensalt()).decode("utf-8"),
-            "nombre_usuario": nombre_usuario.strip() or email_normalizado.split("@")[0],
-            "rol": rol,
-        }).execute()
-        return True, nuevo.data[0]
-    except Exception as e:
-        return False, f"No se pudo crear el usuario: {e}"
-
-
-def desactivar_usuario(usuario_id, agencia_id):
-    """Desactiva (no borra) un miembro del equipo, revocándole el acceso.
-    Comprueba que pertenezca a la agencia para evitar tocar usuarios ajenos."""
-    try:
-        objetivo = (
-            supabase.table("usuarios")
-            .select("id, agencia_id, rol")
-            .eq("id", usuario_id)
-            .eq("agencia_id", agencia_id)
-            .execute()
-        )
-        if not objetivo.data:
-            return False, "Usuario no encontrado en tu agencia."
-        supabase.table("usuarios").update({"activo": False}).eq("id", usuario_id).execute()
-        return True, None
-    except Exception as e:
-        return False, f"No se pudo desactivar el usuario: {e}"
+# La antigua sección "GESTIÓN DE EQUIPO" (varios usuarios bajo una misma
+# agencia: listar_usuarios_agencia, contar_usuarios_activos_agencia,
+# puede_agencia_anadir_usuario, crear_usuario_en_agencia, desactivar_usuario)
+# se retiró en diciembre 2026: Reselia es ahora de un solo usuario por cuenta.
+# Cada cuenta se sigue creando con un único usuario "admin" (ver
+# registrar_agencia_gratuita / registrar_agencia_de_pago más abajo), así que
+# el login y el resto de la app no cambian.
 
 
 def render_formulario_alta_pendiente():
@@ -2164,8 +2073,9 @@ def generar_resumen_ejecutivo_ia(cliente_ia, total, positivas, negativas, pct_po
             f"repartidas entre {num_locales} local(es)"
             + (f", el de más actividad es {local_principal}" if local_principal else "")
             + ". Escribe UNA sola frase (máximo 30 palabras) a modo de titular ejecutivo para la cabecera "
-              "de un informe que una agencia de marketing reenvía a su cliente. Tono profesional pero "
-              "natural, nada de plantilla corporativa ('estimado cliente', 'nos complace informar'...). "
+              "de un informe mensual de reputación online que recibe el dueño de un restaurante o "
+              "cadena de locales. Tono profesional pero natural, nada de plantilla corporativa "
+              "('estimado cliente', 'nos complace informar'...). "
               "Devuelve EXCLUSIVAMENTE la frase, sin comillas ni explicación."
         )
         respuesta = cliente_ia.messages.create(
@@ -2184,7 +2094,7 @@ def generar_resumen_ejecutivo_ia(cliente_ia, total, positivas, negativas, pct_po
 
 
 def generar_informe_pdf_mensual(agencia, historico, historico_anterior, locales_agencia,
-                                 id_a_nombre_usuario, contenido_seo_periodo, periodo_texto,
+                                 contenido_seo_periodo, periodo_texto,
                                  cliente_ia=None, resultado_score=None, dias_periodo=30,
                                  roi=None, roi_estrellas_actuales=None, roi_estrellas_objetivo=None):
     """
@@ -2204,7 +2114,7 @@ def generar_informe_pdf_mensual(agencia, historico, historico_anterior, locales_
     # Marca blanca: en el plan gratuito el informe menciona a Reselia; a partir
     # de Individual el documento lleva únicamente la marca del cliente, que es
     # justo lo que se vende en la landing ("Marca blanca (no incluida)" en el
-    # plan Free frente a "Marca blanca completa" en Starter y Growth).
+    # plan Free frente a "Marca propia completa" en Individual y Starter).
     es_marca_blanca = agencia.get("plan", "free") != "free"
 
     return informe_pdf.generar_informe_pdf_mensual(
@@ -2212,7 +2122,6 @@ def generar_informe_pdf_mensual(agencia, historico, historico_anterior, locales_
         historico=historico,
         historico_anterior=historico_anterior,
         locales_agencia=locales_agencia,
-        id_a_nombre_usuario=id_a_nombre_usuario,
         contenido_seo_periodo=contenido_seo_periodo,
         periodo_texto=periodo_texto,
         cliente_ia=cliente_ia,
@@ -3899,7 +3808,7 @@ if not st.session_state.sesion_activa:
         st.markdown(
             '<div class="rs-acc-marca-movil"><span class="rs-acc-glifo" aria-hidden="true">§</span>Reselia</div>'
             '<h2 class="rs-acc-form-titulo">Entra en tu panel</h2>'
-            '<p class="rs-acc-form-sub">Cada persona de tu agencia tiene su propio acceso.</p>',
+            '<p class="rs-acc-form-sub">Responde y gestiona las reseñas de tu restaurante.</p>',
             unsafe_allow_html=True,
         )
 
@@ -3907,7 +3816,7 @@ if not st.session_state.sesion_activa:
         with st.form("form_login", border=False):
             email_usuario = st.text_input(
                 "Email",
-                placeholder="tu@agencia.com",
+                placeholder="tu@email.com",
                 key="_email_login",
             )
             password_usuario = st.text_input(
@@ -3923,8 +3832,9 @@ if not st.session_state.sesion_activa:
                     "Nombre de usuario",
                     key="_nombre_usuario_login",
                     help=(
-                        "Solo si tu agencia tiene varias cuentas registradas "
-                        "con la misma dirección de correo."
+                        "Solo si tienes varias cuentas de Reselia registradas "
+                        "con la misma dirección de correo (por ejemplo, un restaurante "
+                        "y otro local completamente aparte)."
                     ),
                 )
 
@@ -3975,7 +3885,7 @@ if not st.session_state.sesion_activa:
             email_reset = st.text_input(
                 "Tu email",
                 key="_email_reset",
-                placeholder="tu@agencia.com",
+                placeholder="tu@email.com",
             )
             if st.button("Enviarme un enlace", key="_btn_reset", use_container_width=True):
                 if not email_reset.strip():
@@ -4437,17 +4347,19 @@ if not st.session_state.sesion_activa:
                 if url_pago:
                     redirigir_a_stripe(url_pago)
 
-        # --- Fila 2: planes de agencia ---
+        # --- Fila 2: para cadenas y negocios con varios locales propios ---
         st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-        st.markdown('<div class="rp-plan-target" style="font-size:0.95rem; margin-bottom:8px;">¿Gestionas varios locales? Planes para agencias:</div>', unsafe_allow_html=True)
-        col_starter, col_growth = st.columns(2)
-
-        # Solo hay dos planes de agencia. Enterprise ya no existe: se eliminó
-        # del catálogo (ver PLANES_AUTOSERVICIO), así que esta lista y el
-        # selector de dentro de la app enseñan exactamente lo mismo.
+        st.markdown('<div class="rp-plan-target" style="font-size:0.95rem; margin-bottom:8px;">¿Tienes más de un restaurante o local? Plan Starter:</div>', unsafe_allow_html=True)
+        # Columna central del mismo ancho que col_free/col_individual de la fila
+        # de arriba (st.columns([1,2,1]) reparte 1/2/1 de 4 partes → la del medio
+        # ocupa el 50%, igual que cada columna de un st.columns(2)), para que la
+        # tarjeta de Starter no quede más ancha que las de encima.
+        #
+        # Growth (y antes Enterprise) ya no existen: Starter (hasta 10 locales)
+        # es ahora el único plan por encima de Individual — ver PLANES_AUTOSERVICIO.
+        _, col_starter, _ = st.columns([1, 2, 1])
         planes_agencia = [
             ("starter", col_starter, "landing_elegir_starter"),
-            ("growth", col_growth, "landing_elegir_growth"),
         ]
         for clave_plan, columna, boton_key in planes_agencia:
             datos = PLANES_AUTOSERVICIO[clave_plan]
@@ -4889,7 +4801,7 @@ with st.sidebar:
             "Guía de uso",
         ]
     else:
-        # Starter, Growth: el flujo diario es responder reseñas.
+        # Individual, Starter: el flujo diario es responder reseñas.
         # El asistente está disponible pero no ocupa el primer lugar.
         SECCIONES = [
             "Responder reseña",
@@ -4964,88 +4876,10 @@ with st.sidebar:
 
 
 
-# =========================================================
-# GESTIÓN DE EQUIPO — panel solo para administradores
-# =========================================================
-if usuario.get("rol") == "admin":
-    plan_actual_equipo = agencia.get("plan", "free")
-    limite_usuarios = LIMITE_USUARIOS_POR_PLAN.get(plan_actual_equipo)
-    miembros = listar_usuarios_agencia(agencia["id"])
-    activos = [m for m in miembros if m.get("activo", True)]
-
-    if limite_usuarios is None:
-        etiqueta_equipo = f"Equipo · {len(activos)} usuarios (sin límite)"
-    else:
-        etiqueta_equipo = f"Equipo · {len(activos)} de {limite_usuarios} usuarios"
-
-    with st.expander(etiqueta_equipo, expanded=False):
-        if plan_actual_equipo in ("free", "individual"):
-            st.info("Tu plan actual es de un solo usuario. Los planes de agencia (Starter, "
-                    "y Growth) permiten dar acceso a varias personas del equipo bajo "
-                    "la misma cuenta, cada una con su propio email y contraseña.")
-            if st.button("Ver planes de agencia", key="equipo_ver_planes"):
-                st.session_state.mostrar_pagina_planes = True
-                st.rerun()
-        else:
-            st.caption("Da acceso a las personas de tu agencia. Cada miembro entra con su propio "
-                       "email y contraseña, y trabaja sobre los mismos locales y datos.")
-
-            # Lista de miembros actuales
-            st.markdown("**Miembros del equipo**")
-            for m in activos:
-                col_m1, col_m2, col_m3 = st.columns([3, 1.4, 1.2])
-                with col_m1:
-                    st.markdown(
-                        f"{_html.escape(m['nombre_usuario'])}  \n"
-                        f"<span style='color:#6b7280; font-size:0.82rem;'>"
-                        f"{_html.escape(m['email'])}</span>",
-                        unsafe_allow_html=True,
-                    )
-                with col_m2:
-                    es_tu = m["id"] == usuario["id"]
-                    etiqueta_rol = "Administrador" if m.get("rol") == "admin" else "Gestor"
-                    st.caption(etiqueta_rol + (" · tú" if es_tu else ""))
-                with col_m3:
-                    # No se puede desactivar a uno mismo ni al último admin.
-                    otros_admins = [x for x in activos if x.get("rol") == "admin" and x["id"] != m["id"]]
-                    if m["id"] != usuario["id"] and (m.get("rol") != "admin" or otros_admins):
-                        if st.button("Quitar acceso", key=f"quitar_{m['id']}"):
-                            ok, motivo = desactivar_usuario(m["id"], agencia["id"])
-                            if ok:
-                                st.success(f"Se ha revocado el acceso a {m['nombre_usuario']}.")
-                                st.rerun()
-                            else:
-                                st.error(redactar_secretos(motivo))
-
-            st.divider()
-
-            # Alta de nuevo miembro
-            puede_anadir, motivo_limite = puede_agencia_anadir_usuario(agencia)
-            if not puede_anadir:
-                st.warning(motivo_limite)
-                if st.button("Actualizar plan", key="equipo_upgrade"):
-                    st.session_state.mostrar_pagina_planes = True
-                    st.rerun()
-            else:
-                st.markdown("**Añadir un nuevo miembro**")
-                nuevo_nombre = st.text_input("Nombre del miembro", key="nuevo_miembro_nombre")
-                nuevo_email = st.text_input("Email", key="nuevo_miembro_email", placeholder="persona@tuagencia.com")
-                nuevo_pass = st.text_input("Contraseña temporal (mín. 8 caracteres)", type="password", key="nuevo_miembro_pass")
-                nuevo_rol = st.radio("Rol", ["Gestor", "Administrador"], horizontal=True, key="nuevo_miembro_rol",
-                                     help="Los administradores pueden gestionar el equipo y la facturación; los gestores solo generan respuestas y contenido.")
-                if st.button("Añadir miembro", key="crear_miembro", type="primary"):
-                    if not nuevo_email.strip() or not nuevo_pass:
-                        st.warning("Rellena al menos el email y la contraseña.")
-                    else:
-                        rol_bd = "admin" if nuevo_rol == "Administrador" else "gestor"
-                        ok, resultado = crear_usuario_en_agencia(
-                            agencia["id"], nuevo_email, nuevo_pass, nuevo_nombre, rol_bd
-                        )
-                        if ok:
-                            st.success(f"{resultado['nombre_usuario']} ya puede iniciar sesión con su email y la contraseña que le has asignado.")
-                            st.rerun()
-                        else:
-                            st.error(redactar_secretos(resultado))
+# El panel "GESTIÓN DE EQUIPO" (alta/baja de miembros bajo una misma cuenta)
+# se retiró en diciembre 2026 junto con el plan Growth: Reselia es ahora de
+# un solo usuario por cuenta, también en Starter. Ver la nota en
+# LIMITE_LOCALES_POR_PLAN, más arriba, y en PLANES_AUTOSERVICIO.
 
 # =========================================================
 # 🧭 NAVEGACIÓN: GENERAR RESPUESTA / VER ANALÍTICA
@@ -5852,7 +5686,7 @@ if vista_activa == "Pedir reseñas":
 
     locales_disponibles_pr = st.session_state.locales_agencia
     if not locales_disponibles_pr:
-        st.info("Esta agencia todavía no tiene locales.")
+        st.info("Todavía no has dado de alta ningún local.")
     else:
         nombre_local_pr = st.selectbox(
             "Local:",
@@ -6092,7 +5926,7 @@ if vista_activa == "Contenido SEO":
 
     locales_disponibles_seo = st.session_state.locales_agencia
     if not locales_disponibles_seo:
-        st.info("Esta agencia todavía no tiene locales.")
+        st.info("Todavía no has dado de alta ningún local.")
     else:
         nombre_local_seo = st.selectbox(
             "Local:", options=[l["nombre"] for l in locales_disponibles_seo], key="selector_local_seo_extra"
@@ -6193,10 +6027,10 @@ if vista_activa == "Contenido SEO":
                     st.caption(f"Causa raíz (revisa también Manage app → Logs): {causa_raiz}")
 
 # ---------------------------------------------------------
-# PESTAÑA 2: ANALÍTICA DE LA AGENCIA
+# PESTAÑA 2: ANALÍTICA
 # ---------------------------------------------------------
 if vista_activa == "Analítica":
-    st.subheader("Actividad de tu agencia")
+    st.subheader("Actividad de tus locales")
 
     rango = st.radio("Periodo:", ["Últimos 7 días", "Últimos 30 días", "Todo el histórico"], horizontal=True)
     fecha_hasta_dt = datetime.utcnow()
@@ -6269,13 +6103,13 @@ if vista_activa == "Analítica":
 
             # ---------- 🏆 RESELIA REPUTATION SCORE (protagonista) ----------
             st.markdown("### Reputation Score")
-            opciones_score = ["Toda la agencia"] + [l["nombre"] for l in st.session_state.locales_agencia]
+            opciones_score = ["Todos mis locales"] + [l["nombre"] for l in st.session_state.locales_agencia]
             local_score_sel = st.selectbox("Calcular para:", opciones_score, key="selector_score")
 
-            if local_score_sel == "Toda la agencia":
+            if local_score_sel == "Todos mis locales":
                 hist_score = historico
                 hist_score_ant = historico_anterior
-                nombre_ctx = "tu agencia"
+                nombre_ctx = "todos tus locales"
             else:
                 local_id_sel = next((l["id"] for l in st.session_state.locales_agencia if l["nombre"] == local_score_sel), None)
                 hist_score = [r for r in historico if r.get("local_id") == local_id_sel]
@@ -6315,18 +6149,10 @@ if vista_activa == "Analítica":
             st.markdown("**Actividad por local:**")
             mostrar_barras_simples(conteo_por_local)
 
-            # Actividad por usuario (visibilidad multi-usuario)
-            usuarios_de_la_agencia = supabase.table("usuarios").select("id, nombre_usuario").eq("agencia_id", agencia["id"]).execute().data
-            id_a_nombre_usuario = {u["id"]: u["nombre_usuario"] for u in usuarios_de_la_agencia}
-
-            conteo_por_usuario = {}
-            for fila in historico:
-                nombre_usuario_fila = id_a_nombre_usuario.get(fila["usuario_id"], "Usuario eliminado")
-                conteo_por_usuario[nombre_usuario_fila] = conteo_por_usuario.get(nombre_usuario_fila, 0) + 1
-
-            st.markdown("**Reparto de trabajo por usuario del equipo:**")
-            st.caption("Útil para ver qué gestores de tu agencia están usando más la herramienta.")
-            mostrar_barras_simples(conteo_por_usuario, color="#6b7280")
+            # El desglose "Actividad por usuario" se retiró en diciembre 2026
+            # junto con la función de equipo: con un solo usuario por cuenta,
+            # ese reparto siempre daba una sola barra. Quitarlo ahorra una
+            # consulta a Supabase en cada carga de esta pestaña.
 
             # Contenido SEO generado en el periodo (tabla nueva — si aún no se ha
             # ejecutado la migración, esto falla en silencio y el informe lo indica)
@@ -6394,7 +6220,7 @@ if vista_activa == "Analítica":
                     with st.spinner("Preparando el informe…"):
                         pdf_bytes = generar_informe_pdf_mensual(
                             agencia, historico, historico_anterior, st.session_state.locales_agencia,
-                            id_a_nombre_usuario, contenido_seo_periodo, periodo_texto,
+                            contenido_seo_periodo, periodo_texto,
                             cliente_ia=client, resultado_score=score_agencia, dias_periodo=dias_periodo,
                             roi=roi_informe, roi_estrellas_actuales=est_act_roi, roi_estrellas_objetivo=est_obj_roi
                         )
@@ -6450,19 +6276,19 @@ if vista_activa == "Analítica":
 # 🗑️ ZONA DE BAJA — solo visible para el usuario admin de la agencia
 # =========================================================
 if usuario.get("rol") == "admin":
-    with st.expander("Darme de baja / Eliminar todos los datos de mi agencia"):
+    with st.expander("Darme de baja / Eliminar todos los datos de mi cuenta"):
         st.warning(
-            "Esta acción borra permanentemente tu agencia, todos sus usuarios, "
-            "todos sus locales y todo el histórico de respuestas generadas. "
+            "Esta acción borra permanentemente tu cuenta, "
+            "todos tus locales y todo el histórico de respuestas generadas. "
             "No se puede deshacer."
         )
         confirmacion = st.text_input(
-            f"Escribe exactamente el nombre de tu agencia (\"{agencia['nombre_agencia']}\") para confirmar:",
+            f"Escribe exactamente el nombre de tu negocio (\"{agencia['nombre_agencia']}\") para confirmar:",
             key="confirmacion_borrado_agencia"
         )
-        if st.button("Eliminar definitivamente mi agencia", type="primary"):
+        if st.button("Eliminar definitivamente mi cuenta", type="primary"):
             if confirmacion.strip() != agencia["nombre_agencia"]:
-                st.error("El texto no coincide con el nombre de tu agencia. No se ha borrado nada.")
+                st.error("El texto no coincide con el nombre de tu negocio. No se ha borrado nada.")
             else:
                 try:
                     supabase.table("agencias").delete().eq("id", agencia["id"]).execute()
@@ -6472,7 +6298,7 @@ if usuario.get("rol") == "admin":
                         st.session_state[key] = (False if key == "sesion_activa"
                                                  else [] if key == "locales_agencia" else None)
                     st.session_state.vista_landing = "info"
-                    st.success("Tu agencia y todos sus datos han sido eliminados.")
+                    st.success("Tu cuenta y todos sus datos han sido eliminados.")
                     st.rerun()
                 except Exception as e:
                     st.error(redactar_secretos(f"No se pudo completar el borrado: {e}"))
